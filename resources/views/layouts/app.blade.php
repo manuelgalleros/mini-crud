@@ -25,6 +25,13 @@
     </header>
 
     <main class="mx-auto max-w-5xl px-4 py-8">
+        @if (session('error'))
+            <div role="alert" class="alert alert-error alert-soft mb-6">
+                <i data-lucide="triangle-alert" class="size-4" aria-hidden="true"></i>
+                <span>{{ session('error') }}</span>
+            </div>
+        @endif
+
         @yield('content')
     </main>
 

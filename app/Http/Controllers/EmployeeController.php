@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Employee;
+use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Throwable;
 
 class EmployeeController extends Controller
 {
@@ -42,11 +45,12 @@ class EmployeeController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $employee = Employee::create($this->validated($request));
+        $data = $this->validated($request);
 
-        return redirect()
-            ->route('employees.index')
-            ->with('status', "{$employee->full_name} was added.");
+        return $this->runInTransaction(
+            fn () => Employee::create($data)->full_name.' was added.',
+            'The employee could not be added. Please try again.',
+        );
     }
 
     public function edit(Employee $employee): View
@@ -56,20 +60,48 @@ class EmployeeController extends Controller
 
     public function update(Request $request, Employee $employee): RedirectResponse
     {
-        $employee->update($this->validated($request, $employee));
+        $data = $this->validated($request, $employee);
 
-        return redirect()
-            ->route('employees.index')
-            ->with('status', "{$employee->full_name} was updated.");
+        return $this->runInTransaction(
+            function () use ($employee, $data) {
+                $employee->update($data);
+
+                return "{$employee->full_name} was updated.";
+            },
+            'The changes could not be saved. Please try again.',
+        );
     }
 
     public function destroy(Employee $employee): RedirectResponse
     {
-        $employee->delete();
+        return $this->runInTransaction(
+            function () use ($employee) {
+                $employee->delete();
 
-        return redirect()
-            ->route('employees.index')
-            ->with('status', "{$employee->full_name} was deleted.");
+                return "{$employee->full_name} was deleted.";
+            },
+            "{$employee->full_name} could not be deleted. Please try again.",
+        );
+    }
+
+    /**
+     * Run a write inside a database transaction. On success, go back to the
+     * directory with the returned status message; on failure, roll back,
+     * report the exception and return to the form with the user's input.
+     *
+     * @param  Closure(): string  $action
+     */
+    private function runInTransaction(Closure $action, string $failureMessage): RedirectResponse
+    {
+        try {
+            $status = DB::transaction($action);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()->withInput()->with('error', $failureMessage);
+        }
+
+        return redirect()->route('employees.index')->with('status', $status);
     }
 
     /**
